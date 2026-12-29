@@ -83,3 +83,7 @@ services:
           envVarKey: IP_HASH_SECRET
       - key: PORTAL_SESSION_SECRET
         generateValue: true
+      # Presentation mode: skip the login page and sign everyone in as alice.
+      # Delete these two lines to bring the login page back.
+      - key: AUTO_LOGIN_USER
+        value: alice

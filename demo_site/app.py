@@ -16,6 +16,10 @@ from starlette.middleware.sessions import SessionMiddleware
 BASE = Path(__file__).parent
 DEMO_MODE = os.getenv("DEMO_MODE", "false").lower() == "true"
 SESSION_SECRET = os.getenv("PORTAL_SESSION_SECRET", "local-demo-change-me")
+# Presentation mode: when set to a demo account name (e.g. "alice"), every
+# visitor is signed in as that account automatically and the login page is
+# skipped. The login code is kept intact; unset this to bring it back.
+AUTO_LOGIN_USER = os.getenv("AUTO_LOGIN_USER", "").strip()
 env = Environment(
     loader=FileSystemLoader(BASE / "templates"), autoescape=select_autoescape()
 )
@@ -40,7 +44,27 @@ USERS = {
     },
 }
 
+if AUTO_LOGIN_USER and AUTO_LOGIN_USER not in USERS:
+    raise RuntimeError(f"AUTO_LOGIN_USER={AUTO_LOGIN_USER!r} is not a demo account")
+
+
+class AutoLoginMiddleware:
+    """Sign every visitor in as AUTO_LOGIN_USER (runs inside SessionMiddleware)."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if AUTO_LOGIN_USER and scope["type"] == "http":
+            session = scope.get("session")
+            if session is not None and not session.get("user"):
+                session["user"] = AUTO_LOGIN_USER
+        await self.app(scope, receive, send)
+
+
 app = FastAPI(title="ThreatLens Demo Portal", docs_url=None, redoc_url=None)
+# Added before SessionMiddleware so it runs inside it and can see the session.
+app.add_middleware(AutoLoginMiddleware)
 app.add_middleware(
     SessionMiddleware, secret_key=SESSION_SECRET, same_site="lax", https_only=False
 )
@@ -73,6 +97,7 @@ def render(
         user=user,
         demo_mode=DEMO_MODE,
         demo_users=sorted(USERS),
+        auto_login=bool(AUTO_LOGIN_USER),
         **context,
     )
     response = HTMLResponse(body, status_code=status_code)
@@ -88,6 +113,10 @@ def home(request: Request):
 
 @app.get("/login", response_class=HTMLResponse)
 def login_form(request: Request):
+    if AUTO_LOGIN_USER:
+        return RedirectResponse(
+            safe_next_path(request.query_params.get("next")), status_code=303
+        )
     return render(
         "login.html",
         request,
