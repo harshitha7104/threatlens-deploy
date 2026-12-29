@@ -1,0 +1,47 @@
+worker_processes 1;
+pid /tmp/nginx.pid;
+error_log /dev/stderr warn;
+events {}
+
+http {
+  log_format threatlens escape=json '{'
+    '"request_id":"$request_id",'
+    '"time_iso8601":"$time_iso8601",'
+    '"remote_addr":"$remote_addr",'
+    '"host":"$host",'
+    '"method":"$request_method",'
+    '"request_uri":"$request_uri",'
+    '"status":$status,'
+    '"bytes_sent":$bytes_sent,'
+    '"request_time":$request_time,'
+    '"referrer":"$http_referer",'
+    '"user_agent":"$http_user_agent",'
+    '"threatlens_user":"$upstream_http_x_threatlens_user"'
+  '}';
+
+  access_log /var/log/threatlens/threatlens.json.log threatlens;
+  client_body_temp_path /tmp/nginx-body;
+  proxy_temp_path /tmp/nginx-proxy;
+
+  # Render's edge proxy terminates TLS; recover the visitor's IP from it.
+  set_real_ip_from 0.0.0.0/0;
+  real_ip_header X-Forwarded-For;
+  real_ip_recursive on;
+
+  upstream sentinel_portal { server 127.0.0.1:8081; }
+
+  server {
+    listen ${PORT};
+    server_name _;
+    client_max_body_size 1m;
+
+    location / {
+      proxy_pass http://sentinel_portal;
+      proxy_set_header Host $host;
+      proxy_set_header X-Real-IP $remote_addr;
+      proxy_set_header X-Forwarded-For $remote_addr;
+      proxy_set_header X-Forwarded-Proto https;
+      proxy_hide_header X-ThreatLens-User;
+    }
+  }
+}

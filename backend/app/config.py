@@ -51,6 +51,18 @@ class Settings(BaseSettings):
 
     # --- Database ---
     DATABASE_URL: str = "postgresql://user:pass@localhost:5432/threatlens"
+
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _use_psycopg3_driver(cls, v: object) -> object:
+        # requirements.txt ships psycopg (v3), but a bare postgresql:// URL
+        # makes SQLAlchemy look for psycopg2. Hosted providers (e.g. Render)
+        # also hand out postgres:// URLs, which SQLAlchemy rejects outright.
+        if isinstance(v, str):
+            for prefix in ("postgres://", "postgresql://"):
+                if v.startswith(prefix):
+                    return "postgresql+psycopg://" + v[len(prefix):]
+        return v
     # Connection pool sizing. Default 5+10 overflow gets saturated by bursty
     # ingestion (e.g. generate_logs.py --speed 100), producing
     # sqlalchemy.exc.TimeoutError / 500s. Ignored by SQLite (used in tests).
